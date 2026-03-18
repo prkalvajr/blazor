@@ -1,0 +1,149 @@
+@page "/"
+@using CryptoDashboard.Models
+@using CryptoDashboard.Services
+@inject CoinGeckoService CoinGeckoService
+
+<PageTitle>Crypto Dashboard</PageTitle>
+
+<div class="dashboard-header">
+    <h1>Crypto Dashboard</h1>
+    <p class="subtitle">Top cryptocurrencies by market cap</p>
+    @if (lastUpdated.HasValue)
+    {
+        <small class="text-muted">Last updated: @lastUpdated.Value.ToLocalTime().ToString("HH:mm:ss")</small>
+    }
+</div>
+
+@if (isLoading)
+{
+    <div class="loading-container">
+        <div class="spinner-border text-warning" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+        <p>Fetching market data...</p>
+    </div>
+}
+else if (errorMessage != null)
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>Error:</strong> @errorMessage
+        <button class="btn btn-sm btn-outline-danger ms-3" @onclick="LoadData">Retry</button>
+    </div>
+}
+else if (coins.Count > 0)
+{
+    <div class="controls mb-3 d-flex align-items-center gap-3">
+        <label class="form-label mb-0">Show:</label>
+        <select class="form-select form-select-sm w-auto" @bind="selectedCount" @bind:after="LoadData">
+            <option value="10">Top 10</option>
+            <option value="20">Top 20</option>
+            <option value="50">Top 50</option>
+        </select>
+        <label class="form-label mb-0">Currency:</label>
+        <select class="form-select form-select-sm w-auto" @bind="selectedCurrency" @bind:after="LoadData">
+            <option value="usd">USD</option>
+            <option value="eur">EUR</option>
+            <option value="btc">BTC</option>
+        </select>
+        <button class="btn btn-sm btn-outline-warning ms-auto" @onclick="LoadData">
+            Refresh
+        </button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-dark table-hover crypto-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Coin</th>
+                    <th class="text-end">Price</th>
+                    <th class="text-end">24h Change</th>
+                    <th class="text-end">Market Cap</th>
+                    <th class="text-end">24h Volume</th>
+                    <th class="text-end">24h High</th>
+                    <th class="text-end">24h Low</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var coin in coins)
+                {
+                    <tr>
+                        <td class="rank">@coin.MarketCapRank</td>
+                        <td>
+                            <div class="coin-info">
+                                <img src="@coin.Image" alt="@coin.Name" class="coin-icon" />
+                                <div>
+                                    <span class="coin-name">@coin.Name</span>
+                                    <span class="coin-symbol">@coin.Symbol.ToUpper()</span>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="text-end price">@FormatPrice(coin.CurrentPrice)</td>
+                        <td class="text-end @(coin.PriceChange24h >= 0 ? "positive" : "negative")">
+                            @(coin.PriceChange24h.HasValue ? $"{coin.PriceChange24h.Value:+0.00;-0.00}%" : "N/A")
+                        </td>
+                        <td class="text-end">@FormatLargeNumber(coin.MarketCap)</td>
+                        <td class="text-end">@FormatLargeNumber(coin.TotalVolume)</td>
+                        <td class="text-end">@FormatPrice(coin.High24h ?? 0)</td>
+                        <td class="text-end">@FormatPrice(coin.Low24h ?? 0)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<CryptoCoin> coins = new();
+    private bool isLoading = true;
+    private string? errorMessage;
+    private DateTime? lastUpdated;
+    private int selectedCount = 20;
+    private string selectedCurrency = "usd";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            coins = await CoinGeckoService.GetTopCoinsByMarketCapAsync(selectedCount, selectedCurrency);
+            lastUpdated = DateTime.UtcNow;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private string FormatPrice(decimal price)
+    {
+        string currency = selectedCurrency == "btc" ? "BTC " : (selectedCurrency == "eur" ? "€" : "$");
+        if (selectedCurrency == "btc")
+            return $"{currency}{price:F8}";
+        return price >= 1 ? $"{currency}{price:N2}" : $"{currency}{price:F6}";
+    }
+
+    private string FormatLargeNumber(decimal value)
+    {
+        string prefix = selectedCurrency == "eur" ? "€" : (selectedCurrency == "btc" ? "₿" : "$");
+        return value switch
+        {
+            >= 1_000_000_000_000 => $"{prefix}{value / 1_000_000_000_000:F2}T",
+            >= 1_000_000_000 => $"{prefix}{value / 1_000_000_000:F2}B",
+            >= 1_000_000 => $"{prefix}{value / 1_000_000:F2}M",
+            _ => $"{prefix}{value:N0}"
+        };
+    }
+}
